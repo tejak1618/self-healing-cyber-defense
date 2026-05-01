@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Cyber Defense Dashboard</title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600&display=swap" rel="stylesheet">
+
+    <style>
+        body {
+            margin: 0;
+            font-family: 'Orbitron', sans-serif;
+            background: radial-gradient(circle at top, #020617, #000);
+            color: #e2e8f0;
+        }
+        /* HEADER */
+        
+        header {
+            padding: 15px;
+            text-align: center;
+            border-bottom: 1px solid #0ea5e9;
+        }
+        
+        h1 {
+            color: #38bdf8;
+            text-shadow: 0 0 15px #38bdf8;
+        }
+        /* STATUS BAR */
+        
+        .status {
+            text-align: center;
+            margin: 10px;
+            font-size: 14px;
+        }
+        
+        .running {
+            color: #22c55e;
+        }
+        
+        .stopped {
+            color: #ef4444;
+        }
+        /* BUTTONS */
+        
+        .controls {
+            text-align: center;
+            margin: 20px;
+        }
+        
+        button {
+            padding: 12px 18px;
+            margin: 8px;
+            border: none;
+            border-radius: 6px;
+            background: rgba(14, 165, 233, 0.2);
+            color: #38bdf8;
+            cursor: pointer;
+            backdrop-filter: blur(10px);
+            transition: 0.3s;
+        }
+        
+        button:hover {
+            background: #38bdf8;
+            color: black;
+            box-shadow: 0 0 15px #38bdf8;
+        }
+        /* GRID */
+        
+        .container {
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 20px;
+            padding: 20px;
+        }
+        /* GLASS CARD */
+        
+        .card {
+            background: rgba(2, 6, 23, 0.6);
+            border: 1px solid rgba(56, 189, 248, 0.2);
+            border-radius: 12px;
+            padding: 15px;
+            margin-bottom: 10px;
+            backdrop-filter: blur(12px);
+            transition: 0.3s;
+        }
+        
+        .card:hover {
+            transform: scale(1.02);
+            box-shadow: 0 0 15px rgba(56, 189, 248, 0.5);
+        }
+        /* SEVERITY */
+        
+        .high {
+            color: #ef4444;
+        }
+        
+        .medium {
+            color: #f59e0b;
+        }
+        
+        .low {
+            color: #22c55e;
+        }
+        /* ALERT */
+        
+        #alertBox {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: red;
+            padding: 15px;
+            display: none;
+            border-radius: 6px;
+            box-shadow: 0 0 20px red;
+        }
+        /* LIVE FEED */
+        
+        .feed {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        /* CHART */
+        
+        .chart {
+            padding: 20px;
+        }
+    </style>
+</head>
+
+<body>
+
+    <header>
+        <h1>🛡️ Autonomous Cyber Defense System</h1>
+    </header>
+
+    <div class="status">
+        Simulation Status: <span id="statusText" class="stopped">STOPPED</span>
+    </div>
+
+    <div class="controls">
+        <button onclick="startSimulation()">▶ Start</button>
+        <button onclick="stopSimulation()">⏹ Stop</button>
+        <button onclick="loadAll()">🔄 Refresh</button>
+    </div>
+
+    <div id="alertBox">🚨 HIGH THREAT DETECTED</div>
+
+    <div class="container">
+
+        <!-- THREAT FEED -->
+        <div>
+            <h2>🚨 Threat Feed</h2>
+            <div id="threats" class="feed"></div>
+        </div>
+
+        <!-- BLOCKED -->
+        <div>
+            <h2>🚫 Blocked IPs</h2>
+            <div id="blocked"></div>
+        </div>
+
+    </div>
+
+    <div class="chart">
+        <h2>📊 Threat Analytics</h2>
+        <canvas id="chart"></canvas>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <script>
+        const API = "http://localhost:8080/api/threats";
+        const SIM_API = "http://localhost:8080/api/simulation";
+
+        let previousCount = 0;
+        let chart;
+
+        // AUTO REFRESH
+        setInterval(loadAll, 4000);
+
+        // START
+        async function startSimulation() {
+            await fetch(SIM_API + "/start", {
+                method: "POST"
+            });
+            document.getElementById("statusText").innerText = "RUNNING";
+            document.getElementById("statusText").className = "running";
+        }
+
+        // STOP
+        async function stopSimulation() {
+            await fetch(SIM_API + "/stop", {
+                method: "POST"
+            });
+            document.getElementById("statusText").innerText = "STOPPED";
+            document.getElementById("statusText").className = "stopped";
+        }
+
+        // LOAD ALL
+        function loadAll() {
+            loadThreats();
+            loadBlockedIPs();
+        }
+
+        // THREATS
+        async function loadThreats() {
+            const res = await fetch(API);
+            const data = await res.json();
+
+            let html = "";
+            let high = 0,
+                medium = 0,
+                low = 0;
+
+            data.slice().reverse().forEach(t => {
+
+                if (t.severity === "HIGH") high++;
+                else if (t.severity === "MEDIUM") medium++;
+                else low++;
+
+                html += `
+        <div class="card">
+            <b>${t.type}</b><br>
+            IP: ${t.sourceIp}<br>
+            Severity: <span class="${t.severity.toLowerCase()}">${t.severity}</span><br>
+            Status: ${t.status}
+        </div>`;
+            });
+
+            document.getElementById("threats").innerHTML = html;
+
+            if (data.length > previousCount && high > 0) showAlert();
+            previousCount = data.length;
+
+            updateChart(high, medium, low);
+        }
+
+        // BLOCKED
+        async function loadBlockedIPs() {
+            const res = await fetch(API + "/blocked-ips");
+            const data = await res.json();
+
+            let html = "";
+            data.forEach(ip => {
+                html += `<div class="card">🚫 ${ip}</div>`;
+            });
+
+            document.getElementById("blocked").innerHTML = html;
+        }
+
+        // ALERT
+        function showAlert() {
+            const box = document.getElementById("alertBox");
+            box.style.display = "block";
+            setTimeout(() => box.style.display = "none", 3000);
+        }
+
+        // CHART
+        function updateChart(high, medium, low) {
+            const ctx = document.getElementById("chart");
+
+            if (chart) chart.destroy();
+
+            chart = new Chart(ctx, {
+                type: "doughnut",
+                data: {
+                    labels: ["HIGH", "MEDIUM", "LOW"],
+                    datasets: [{
+                        data: [high, medium, low]
+                    }]
+                }
+            });
+        }
+    </script>
+
+</body>
+
+</html>
